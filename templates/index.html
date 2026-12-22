@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyPulse — Weather, Radar &amp; Safety</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
+  <meta name="theme-color" content="#0284c7" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="SkyPulse" />
+
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+    :root {
+      /* Semantic Status Palette: Green = Comfort, Red = Warning, White = Normal */
+      --status-comfort: #10b981;
+      --status-comfort-bg: #ecfdf5;
+      --status-comfort-border: #6ee7b7;
+      --status-warning: #ef4444;
+      --status-warning-bg: #fef2f2;
+      --status-warning-border: #fca5a5;
+      --status-normal: #ffffff;
+      --status-normal-border: rgba(15, 23, 42, 0.08);
+
+      --bg-top: #eef4f8;
+      --bg-bottom: #ffffff;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --ink-subtle: #64748b;
+      --accent: #0284c7;
+    }
+
+    body.mood-comfort {
+      --bg-top: #ecfdf5;
+      --bg-bottom: #ffffff;
+    }
+    body.mood-normal {
+      --bg-top: #eef4f8;
+      --bg-bottom: #ffffff;
+    }
+    body.mood-warning {
+      --bg-top: #fef2f2;
+      --bg-bottom: #fff7f7;
+    }
+    body.mood-heat {
+      --bg-top: #ffedd5;
+      --bg-bottom: #fef2f2;
+      --accent: #dc2626;
+    }
+    body.mood-rain, body.mood-storm {
+      --bg-top: #dbeafe;
+      --bg-bottom: #e2e8f0;
+      --accent: #2563eb;
+    }
+    body.mood-snow, body.mood-cold {
+      --bg-top: #e0f2fe;
+      --bg-bottom: #f8fafc;
+      --accent: #0284c7;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 65%);
+      color: var(--ink);
+      min-height: 100vh;
+      transition: background 0.7s ease, color 0.3s ease;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    .app-content {
+      position: relative;
+      z-index: 2;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--status-normal-border);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.055);
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.3s ease, background 0.3s ease;
+    }
+
+    .card-comfort {
+      background: var(--status-comfort-bg);
+      border: 1.5px solid var(--status-comfort-border);
+    }
+
+    .card-warning {
+      background: var(--status-warning-bg);
+      border: 1.5px solid var(--status-warning-border);
+    }
+
+    .card-soft {
+      background: var(--surface-soft);
+      border: 1px solid rgba(15, 23, 42, 0.07);
+    }
+
+    .ink { color: var(--ink); }
+    .muted { color: var(--ink-muted); }
+    .subtle { color: var(--ink-subtle); }
+
+    /* ======================================================
+       WEATHER PARTICLE BACKGROUND ANIMATION LAYER
+       (Rain, Snowfall, Heatwave, Cold Frost, Storm Flash)
+       ====================================================== */
+    #weatherFxLayer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    .fx-raindrop {
+      position: absolute;
+      top: -30px;
+      width: 2px;
+      height: 18px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0), rgba(37, 99, 235, 0.65));
+      transform: rotate(12deg);
+      animation: rainFall linear infinite;
+    }
+    @keyframes rainFall {
+      0% { transform: translateY(-20px) translateX(0) rotate(12deg); opacity: 0; }
+      15% { opacity: 0.9; }
+      100% { transform: translateY(108vh) translateX(-90px) rotate(12deg); opacity: 0.2; }
+    }
+
+    .fx-snowflake {
+      position: absolute;
+      top: -16px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.95);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+      animation: snowDrift linear infinite;
+    }
+    @keyframes snowDrift {
+      0% { transform: translateY(-10px) translateX(0px); opacity: 0; }
+      15% { opacity: 0.95; }
+      50% { transform: translateY(52vh) translateX(28px); }
+      100% { transform: translateY(108vh) translateX(-20px); opacity: 0.25; }
+    }
+
+    .fx-heatwave {
+      position: absolute;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(249, 115, 22, 0.28) 0%, rgba(239, 68, 68, 0.08) 55%, rgba(255,255,255,0) 75%);
+      animation: heatRise ease-in-out infinite;
+    }
+    @keyframes heatRise {
+      0% { transform: translateY(24px) scale(0.95); opacity: 0.2; }
+      50% { transform: translateY(-30px) scale(1.12); opacity: 0.55; }
+      100% { transform: translateY(24px) scale(0.95); opacity: 0.2; }
+    }
+
+    .fx-coldmist {
+      position: absolute;
+      left: -10%;
+      right: -10%;
+      height: 180px;
+      background: radial-gradient(ellipse at center, rgba(186, 230, 253, 0.52) 0%, rgba(224, 242, 254, 0) 72%);
+      animation: coldMistDrift 9s ease-in-out infinite alternate;
+    }
+    @keyframes coldMistDrift {
+      0% { transform: translateX(-4%); opacity: 0.45; }
+      100% { transform: translateX(4%); opacity: 0.85; }
+    }
+
+    .fx-lightning {
+      position: fixed;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.65);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 1;
+      animation: stormFlash 6.5s infinite;
+    }
+    @keyframes stormFlash {
+      0%, 92%, 96%, 100% { opacity: 0; }
+      93% { opacity: 0.5; }
+      94.5% { opacity: 0.08; }
+      95.2% { opacity: 0.35; }
+    }
+
+    /* ======================================================
+       HERO & MICRO-LOGO ANIMATIONS (Wind, AQI, Humidity)
+       ====================================================== */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.45; }
+    }
+    @keyframes dropBounce {
+      0%, 100% { transform: translateY(0) scaleY(1); }
+      45% { transform: translateY(2.5px) scaleY(0.92); }
+      75% { transform: translateY(-2px) scaleY(1.06); }
+    }
+    @keyframes windGust {
+      0%, 100% { transform: translateX(0); opacity: 0.85; }
+      50% { transform: translateX(3.5px); opacity: 1; }
+    }
+    @keyframes aqiBreath {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.18); opacity: 1; }
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .anim-float { animation: floatSlow 4.2s ease-in-out infinite; }
+    .anim-spin { animation: spinSlow 24s linear infinite; }
+    .anim-pulse-dot { animation: pulseDot 1.6s ease-in-out infinite; }
+    .anim-drop { animation: dropBounce 2.2s ease-in-out infinite; display: inline-flex; }
+    .anim-wind { animation: windGust 1.8s ease-in-out infinite; display: inline-flex; }
+    .anim-aqi { animation: aqiBreath 2.4s ease-in-out infinite; display: inline-flex; }
+    .anim-enter { animation: fadeSlideUp 0.4s ease both; }
+
+    /* Custom range slider */
+    input[type="range"].time-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 7px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.28);
+      outline: none;
+    }
+    input[type="range"].time-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 3px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(2, 132, 199, 0.35);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].time-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+
+    /* Horizontal snap carousel */
+    .snap-track {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      padding-bottom: 6px;
+    }
+    .snap-track::-webkit-scrollbar { display: none; }
+    .snap-track { scrollbar-width: none; }
+    .snap-item {
+      scroll-snap-align: start;
+      flex: 0 0 80%;
+    }
+    @media (min-width: 640px) {
+      .snap-item { flex: 0 0 46%; }
+    }
+
+    /* Map styling */
+    #weatherMap {
+      height: 300px;
+      width: 100%;
+      border-radius: 18px;
+      z-index: 2;
+      overflow: hidden;
+    }
+    .map-pill {
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+    .map-pill.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    /* Tap-to-reveal bottom drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      z-index: 50;
+    }
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .drawer-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-width: 560px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-top-left-radius: 26px;
+      border-top-right-radius: 26px;
+      padding: 20px 22px 28px;
+      transform: translateY(105%);
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 60;
+      max-height: 82vh;
+      overflow-y: auto;
+      box-shadow: 0 -10px 40px rgba(15, 23, 42, 0.18);
+    }
+    .drawer-sheet.open {
+      transform: translateY(0);
+    }
+
+    .tap-card:active {
+      transform: scale(0.97);
+    }
+    .temp-pop {
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+  </style>
+</head>
+<body class="mood-normal">
+  <!-- Full-screen weather animation layer -->
+  <div id="weatherFxLayer" aria-hidden="true"></div>
+
+  <div class="app-content max-w-2xl mx-auto px-4 pt-4 pb-12 space-y-4">
+
+    <!-- Top Header with Real SkyPulse Logo -->
+    <header class="flex items-center justify-between gap-2 anim-enter">
+      <button id="openSearchBtn" class="flex items-center gap-2.5 text-left group min-w-0">
+        <img src="/static/icon-192.png" alt="SkyPulse Logo" class="w-10 h-10 rounded-xl shadow-md shrink-0 border border-white/80 object-cover" />
+        <div class="min-w-0">
+          <div class="flex items-center gap-1">
+            <span id="cityName" class="text-base font-extrabold tracking-tight truncate">{{ default_city.name }}</span>
+            <i data-lucide="chevron-down" class="w-4 h-4 subtle shrink-0 group-hover:translate-y-0.5 transition"></i>
+          </div>
+          <span id="liveDotText" class="text-[11px] subtle block -mt-0.5 truncate">Live weather</span>
+        </div>
+      </button>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="installPwaBtn" class="hidden card px-3 py-1.5 rounded-full text-xs font-bold text-sky-600">Install</button>
+        <button id="unitBtn" class="card px-3 py-1.5 rounded-full text-xs font-bold">°C</button>
+        <button id="notifyBtn" class="card p-2 rounded-full" title="Enable hazard notifications" aria-label="Notifications">
+          <i data-lucide="bell" id="bellIcon" class="w-4 h-4 ink"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Status Legend Strip (Green = Comfort, White = Normal, Red = Warning) -->
+    <div class="flex items-center justify-center gap-4 text-[11px] font-semibold subtle">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Comfort</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-white border border-slate-300"></span>Normal</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-500"></span>Warning</span>
+    </div>
+
+    <!-- Compact Tap-to-Open Alert Pill (RED when active warnings) -->
+    <button id="alertBanner" class="hidden w-full text-left card-warning rounded-2xl px-4 py-3 flex items-center justify-between gap-3 tap-card anim-enter">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="alertDot" class="w-3 h-3 rounded-full bg-red-500 shrink-0 anim-pulse-dot"></span>
+        <div class="min-w-0">
+          <div id="alertHeadline" class="text-xs font-extrabold text-red-700 truncate">Weather warning</div>
+          <div id="alertSub" class="text-[11px] text-red-600 truncate">Tap to see safety steps</div>
+        </div>
+      </div>
+      <span class="text-[11px] font-bold text-red-700 bg-red-100 px-2.5 py-1 rounded-full shrink-0">View</span>
+    </button>
+
+    <!-- Clean Hero Card (dynamically styled: Green/White/Red border tone) -->
+    <section id="heroCard" class="card rounded-3xl p-6 text-center anim-enter" style="animation-delay: 0.04s;">
+      <div class="flex justify-center mb-2">
+        <div id="heroIconBox" class="w-20 h-20 rounded-full flex items-center justify-center bg-sky-500/10 anim-float">
+          <i data-lucide="sun" class="w-11 h-11 text-amber-500"></i>
+        </div>
+      </div>
+
+      <div id="heroTemp" class="text-6xl font-extrabold tracking-tight leading-none temp-pop">--°</div>
+      <div id="heroCondition" class="text-sm font-semibold mt-2 muted">Loading...</div>
+      <div id="heroTimeTag" class="text-xs subtle mt-0.5">Right now</div>
+
+      <!-- Comfort / Status Pill -->
+      <div class="mt-4 flex items-center justify-center">
+        <button id="comfortBtn" class="px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 tap-card border bg-emerald-50 border-emerald-300 text-emerald-700">
+          <span id="comfortDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="comfortText">Comfort --/100</span>
+          <i data-lucide="info" class="w-3.5 h-3.5 opacity-75"></i>
+        </button>
+      </div>
+
+      <!-- 3 Key Stats with SMALL ANIMATED LOGOS (Humidity, Wind, AQI) -->
+      <div class="grid grid-cols-3 gap-2.5 mt-5 pt-4 border-t border-slate-200/70">
+        <button data-stat="humidity" class="stat-tap rounded-2xl py-2.5 px-1.5 hover:bg-sky-50 transition tap-card">
+          <div class="flex items-center justify-center gap-1 text-[11px] font-semibold subtle">
+            <span class="anim-drop text-sky-500"><i data-lucide="droplet" class="w-3.5 h-3.5"></i></span>
+            <span>Humidity</span>
+          </div>
+          <div id="statHumidity" class="text-sm font-extrabold mt-1 ink">--%</div>
+        </button>
+
+        <button data-stat="wind" class="stat-tap rounded-2xl py-2.5 px-1.5 hover:bg-teal-50 transition tap-card">
+          <div class="flex items-center justify-center gap-1 text-[11px] font-semibold subtle">
+            <span class="anim-wind text-teal-600"><i data-lucide="wind" class="w-3.5 h-3.5"></i></span>
+            <span>Wind</span>
+          </div>
+          <div id="statWind" class="text-sm font-extrabold mt-1 ink">--</div>
+        </button>
+
+        <button data-stat="aqi" class="stat-tap rounded-2xl py-2.5 px-1.5 hover:bg-emerald-50 transition tap-card">
+          <div class="flex items-center justify-center gap-1 text-[11px] font-semibold subtle">
+            <span id="aqiLogoWrap" class="anim-aqi text-emerald-500"><i data-lucide="leaf" class="w-3.5 h-3.5"></i></span>
+            <span>AQI</span>
+          </div>
+          <div id="statAqi" class="text-sm font-extrabold mt-1 ink">--</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Interactive 24-Hour Time Scrubber Slider -->
+    <section class="card rounded-3xl p-5 anim-enter" style="animation-delay: 0.08s;">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-sm font-extrabold">24-Hour Forecast Slider</h2>
+          <p id="sliderTip" class="text-xs subtle mt-0.5">Drag to preview temperature &amp; rain shifts</p>
+        </div>
+        <span id="sliderHourBadge" class="text-xs font-bold px-2.5 py-1 rounded-full card-soft">Now</span>
+      </div>
+      <input id="hourSlider" type="range" min="0" max="23" value="0" class="time-slider" aria-label="Hourly weather slider" />
+      <div class="flex justify-between text-[10px] subtle mt-2 font-semibold">
+        <span>Now</span><span>+6h</span><span>+12h</span><span>+18h</span><span>+23h</span>
+      </div>
+    </section>
+
+    <!-- LIVE INTERACTIVE WEATHER, SATELLITE, RAIN RADAR & POLLUTION MAP -->
+    <section class="card rounded-3xl p-4 sm:p-5 anim-enter space-y-3" style="animation-delay: 0.12s;">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold flex items-center gap-1.5">
+            <i data-lucide="radar" class="w-4 h-4 text-sky-600"></i>
+            Live Weather &amp; Satellite Map
+          </h2>
+          <p id="mapSubtitle" class="text-[11px] subtle">Satellite imagery, live rain radar &amp; pollution stations</p>
+        </div>
+        <button id="radarPlayBtn" class="hidden text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 flex items-center gap-1">
+          <i data-lucide="play" class="w-3 h-3"></i> Play Radar
+        </button>
+      </div>
+
+      <!-- Layer Switcher Pills -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1" style="scrollbar-width:none;">
+        <button data-layer="satellite" class="map-pill active text-[11px] font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white">Satellite</button>
+        <button data-layer="topo" class="map-pill text-[11px] font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white">Map</button>
+        <button data-layer="rain" class="map-pill text-[11px] font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white">Live Rain</button>
+        <button data-layer="pollution" class="map-pill text-[11px] font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white">Pollution (AQI)</button>
+        <button data-layer="temp" class="map-pill text-[11px] font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white">Temp &amp; Wind</button>
+      </div>
+
+      <div id="weatherMap" class="border border-slate-200"></div>
+
+      <div id="mapLegend" class="flex flex-wrap items-center justify-between gap-2 text-[11px] subtle px-1">
+        <span>Showing live view centered on <strong id="mapCityLabel">{{ default_city.name }}</strong></span>
+        <span id="radarTimeTag" class="font-semibold text-sky-700"></span>
+      </div>
+    </section>
+
+    <!-- Quick Adjustment Tap Pills (Wear / Hydrate / Commute) -->
+    <section class="grid grid-cols-3 gap-2.5 anim-enter" style="animation-delay: 0.16s;">
+      <button data-guide="0" class="guide-pill card rounded-2xl p-3.5 text-center tap-card hover:-translate-y-0.5">
+        <i data-lucide="shirt" class="w-5 h-5 mx-auto text-sky-600 mb-1.5"></i>
+        <div class="text-xs font-extrabold">Wear</div>
+        <div class="text-[10px] subtle mt-0.5">Tap to see</div>
+      </button>
+      <button data-guide="1" class="guide-pill card rounded-2xl p-3.5 text-center tap-card hover:-translate-y-0.5">
+        <i data-lucide="droplets" class="w-5 h-5 mx-auto text-cyan-600 mb-1.5"></i>
+        <div class="text-xs font-extrabold">Hydrate</div>
+        <div class="text-[10px] subtle mt-0.5">Tap to see</div>
+      </button>
+      <button data-guide="2" class="guide-pill card rounded-2xl p-3.5 text-center tap-card hover:-translate-y-0.5">
+        <i data-lucide="navigation" class="w-5 h-5 mx-auto text-emerald-600 mb-1.5"></i>
+        <div class="text-xs font-extrabold">Commute</div>
+        <div class="text-[10px] subtle mt-0.5">Tap to see</div>
+      </button>
+    </section>
+
+    <!-- Swipeable Safety Cards Carousel -->
+    <section class="anim-enter" style="animation-delay: 0.2s;">
+      <div class="flex items-center justify-between mb-2.5 px-1">
+        <h2 class="text-sm font-extrabold">Safety &amp; Prep Guides</h2>
+        <div class="flex items-center gap-1.5">
+          <button id="prevSlide" class="card w-7 h-7 rounded-full flex items-center justify-center tap-card" aria-label="Previous card">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <button id="nextSlide" class="card w-7 h-7 rounded-full flex items-center justify-center tap-card" aria-label="Next card">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="prepCarousel" class="snap-track"></div>
+    </section>
+
+    <!-- Demo Simulator Trigger (Viva / Testing all animations) -->
+    <section class="pt-1 text-center anim-enter" style="animation-delay: 0.24s;">
+      <button id="openSimBtn" class="text-[11px] font-bold subtle hover:text-sky-600 underline underline-offset-4 transition">
+        Demo Weather Animations &amp; Alerts (Rain · Snow · Heatwave · Storm · Smog)
+      </button>
+    </section>
+  </div>
+
+  <!-- Tap-to-Reveal Bottom Sheet Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <div id="drawerSheet" class="drawer-sheet" role="dialog" aria-modal="true">
+    <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-4"></div>
+    <div class="flex items-start justify-between gap-3 mb-3">
+      <div>
+        <h3 id="drawerTitle" class="text-base font-extrabold ink">Details</h3>
+        <p id="drawerSubtitle" class="text-xs subtle mt-0.5"></p>
+      </div>
+      <button id="closeDrawerBtn" class="card-soft p-1.5 rounded-full" aria-label="Close">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="drawerBody" class="space-y-3 text-sm muted"></div>
+  </div>
+
+  <script>
+    let currentCity = {{ default_city | tojson }};
+    let currentSim = '';
+    let unit = 'C';
+    let appData = null;
+    let notifiedKeys = new Set();
+
+    // Leaflet Map State
+    let map = null;
+    let baseSatellite = null;
+    let baseTopo = null;
+    let rainOverlay = null;
+    let overlayMarkers = null;
+    let radarFrames = [];
+    let radarFrameIdx = 0;
+    let radarHost = '';
+    let radarTimer = null;
+    let activeMapLayer = 'satellite';
+    let mapPointsCache = [];
+
+    function fmtTemp(c) {
+      if (c == null) return '--°';
+      const val = unit === 'F' ? (c * 9 / 5) + 32 : c;
+      return `${Math.round(val)}°`;
+    }
+
+    function wmoMeta(code, isDay = 1) {
+      const c = Number(code);
+      if (c === 0) return { label: isDay ? 'Clear Sky' : 'Clear Night', icon: isDay ? 'sun' : 'moon', color: isDay ? 'text-amber-500 anim-spin' : 'text-indigo-400', fx: 'clear' };
+      if (c === 1 || c === 2) return { label: 'Partly Cloudy', icon: isDay ? 'cloud-sun' : 'cloud-moon', color: 'text-sky-500', fx: 'clear' };
+      if (c === 3) return { label: 'Overcast', icon: 'cloud', color: 'text-slate-400', fx: 'clear' };
+      if (c === 45 || c === 48) return { label: 'Foggy / Haze', icon: 'cloud-fog', color: 'text-slate-500', fx: 'cold' };
+      if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(c)) return { label: 'Rain', icon: 'cloud-rain', color: 'text-blue-600', fx: 'rain' };
+      if ([71, 73, 75, 77, 85, 86].includes(c)) return { label: 'Snowfall', icon: 'snowflake', color: 'text-sky-500 anim-spin', fx: 'snow' };
+      if ([95, 96, 99].includes(c)) return { label: 'Thunderstorm', icon: 'cloud-lightning', color: 'text-red-500', fx: 'storm' };
+      return { label: 'Cloudy', icon: 'cloud', color: 'text-slate-400', fx: 'clear' };
+    }
+
+    /* Render full-screen weather particle animations */
+    function renderWeatherFx(fxType) {
+      const layer = document.getElementById('weatherFxLayer');
+      layer.innerHTML = '';
+
+      if (fxType === 'rain' || fxType === 'storm') {
+        const count = fxType === 'storm' ? 42 : 28;
+        for (let i = 0; i < count; i++) {
+          const drop = document.createElement('span');
+          drop.className = 'fx-raindrop';
+          drop.style.left = `${Math.random() * 105}%`;
+          drop.style.animationDuration = `${0.55 + Math.random() * 0.45}s`;
+          drop.style.animationDelay = `${Math.random() * 1.4}s`;
+          drop.style.height = `${14 + Math.random() * 16}px`;
+          layer.appendChild(drop);
+        }
+        if (fxType === 'storm') {
+          const flash = document.createElement('div');
+          flash.className = 'fx-lightning';
+          layer.appendChild(flash);
+        }
+      } else if (fxType === 'snow') {
+        for (let i = 0; i < 34; i++) {
+          const flake = document.createElement('span');
+          flake.className = 'fx-snowflake';
+          const sz = 5 + Math.random() * 6;
+          flake.style.width = `${sz}px`;
+          flake.style.height = `${sz}px`;
+          flake.style.left = `${Math.random() * 100}%`;
+          flake.style.animationDuration = `${4.5 + Math.random() * 4.5}s`;
+          flake.style.animationDelay = `${Math.random() * 4}s`;
+          layer.appendChild(flake);
+        }
+      } else if (fxType === 'heat') {
+        const spots = [
+          { left: '8%', bottom: '-40px', size: '240px', dur: '5.5s' },
+          { left: '62%', bottom: '-50px', size: '260px', dur: '6.8s' },
+          { left: '35%', top: '-40px', size: '220px', dur: '6.0s' }
+        ];
+        spots.forEach(s => {
+          const orb = document.createElement('span');
+          orb.className = 'fx-heatwave';
+          orb.style.width = s.size;
+          orb.style.height = s.size;
+          orb.style.left = s.left;
+          if (s.bottom) orb.style.bottom = s.bottom;
+          if (s.top) orb.style.top = s.top;
+          orb.style.animationDuration = s.dur;
+          layer.appendChild(orb);
+        });
+      } else if (fxType === 'cold') {
+        const mist1 = document.createElement('div');
+        mist1.className = 'fx-coldmist';
+        mist1.style.bottom = '0';
+        layer.appendChild(mist1);
+      }
+    }
+
+    /* Apply semantic Green (Comfort), White (Normal), Red (Warning) tone */
+    function applySemanticTone(data) {
+      const body = document.body;
+      body.classList.remove('mood-comfort', 'mood-normal', 'mood-warning', 'mood-heat', 'mood-rain', 'mood-storm', 'mood-snow', 'mood-cold');
+
+      const cur = data.weather.current || {};
+      const adv = data.advisory;
+      const meta = wmoMeta(cur.weather_code, cur.is_day);
+      const score = adv.guide.comfort_score;
+      const temp = Number(cur.temperature_2m || 20);
+      const hasWarning = adv.alerts.some(a => a.severity === 'critical' || a.severity === 'warning');
+
+      const heroCard = document.getElementById('heroCard');
+      heroCard.classList.remove('card-comfort', 'card-warning');
+
+      if (hasWarning) {
+        heroCard.classList.add('card-warning');
+        if (temp >= 36) body.classList.add('mood-heat');
+        else body.classList.add('mood-warning');
+      } else if (score >= 75) {
+        heroCard.classList.add('card-comfort');
+        body.classList.add('mood-comfort');
+      } else {
+        body.classList.add('mood-normal');
+      }
+
+      // Specific weather particle animation
+      if (meta.fx === 'storm') {
+        body.classList.add('mood-storm');
+        renderWeatherFx('storm');
+      } else if (meta.fx === 'rain') {
+        body.classList.add('mood-rain');
+        renderWeatherFx('rain');
+      } else if (meta.fx === 'snow') {
+        body.classList.add('mood-snow');
+        renderWeatherFx('snow');
+      } else if (temp >= 36) {
+        body.classList.add('mood-heat');
+        renderWeatherFx('heat');
+      } else if (temp <= 10 || meta.fx === 'cold') {
+        body.classList.add('mood-cold');
+        renderWeatherFx('cold');
+      } else {
+        renderWeatherFx('clear');
+      }
+
+      // Color AQI micro-logo dynamically (Green / Amber / Red)
+      const aqi = Number((data.aqi || {}).us_aqi || 0);
+      const aqiLogo = document.getElementById('aqiLogoWrap');
+      aqiLogo.className = `anim-aqi ${aqi >= 150 ? 'text-red-500' : aqi >= 100 ? 'text-amber-500' : 'text-emerald-500'}`;
+    }
+
+    function openDrawer(title, subtitle, bodyHtml) {
+      document.getElementById('drawerTitle').textContent = title;
+      document.getElementById('drawerSubtitle').textContent = subtitle || '';
+      document.getElementById('drawerBody').innerHTML = bodyHtml;
+      document.getElementById('drawerBackdrop').classList.add('open');
+      document.getElementById('drawerSheet').classList.add('open');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawerBackdrop').classList.remove('open');
+      document.getElementById('drawerSheet').classList.remove('open');
+    }
+
+    function notifyUser(alert) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const key = `${alert.id}_${currentSim}`;
+      if (notifiedKeys.has(key)) return;
+      notifiedKeys.add(key);
+      new Notification(`SkyPulse Warning: ${alert.title}`, {
+        body: alert.action,
+        icon: '/static/icon-192.png'
+      });
+    }
+
+    async function loadWeather(sim = currentSim) {
+      currentSim = sim;
+      const params = new URLSearchParams({
+        name: currentCity.name,
+        region: currentCity.region || '',
+        country: currentCity.country || '',
+        lat: currentCity.lat,
+        lon: currentCity.lon,
+        timezone: currentCity.timezone || 'auto'
+      });
+      if (sim) params.set('simulate', sim);
+
+      const res = await fetch(`/api/weather?${params.toString()}`);
+      appData = await res.json();
+      document.getElementById('hourSlider').value = 0;
+      renderUI();
+      if (map) {
+        map.setView([currentCity.lat, currentCity.lon], Math.max(map.getZoom(), 7), { animate: true });
+        document.getElementById('mapCityLabel').textContent = currentCity.name;
+      }
+    }
+
+    function updateHeroForHour(hourOffset) {
+      if (!appData) return;
+      const h = appData.weather.hourly || {};
+      const cur = appData.weather.current || {};
+      const tVal = hourOffset === 0 ? cur.temperature_2m : (h.temperature_2m || [])[hourOffset];
+      const cVal = hourOffset === 0 ? cur.weather_code : (h.weather_code || [])[hourOffset];
+      const rainProb = (h.precipitation_probability || [])[hourOffset] ?? 0;
+      const isoTime = (h.time || [])[hourOffset] || '';
+      const timeLabel = hourOffset === 0 ? 'Right now' : (isoTime.slice(11, 16) || `+${hourOffset}h`);
+
+      const meta = wmoMeta(cVal, cur.is_day);
+      const heroTemp = document.getElementById('heroTemp');
+      heroTemp.style.transform = 'scale(0.92)';
+      heroTemp.style.opacity = '0.5';
+      setTimeout(() => {
+        heroTemp.textContent = fmtTemp(tVal);
+        heroTemp.style.transform = 'scale(1)';
+        heroTemp.style.opacity = '1';
+      }, 90);
+
+      document.getElementById('heroCondition').textContent = meta.label;
+      document.getElementById('heroTimeTag').textContent = hourOffset === 0 ? 'Right now' : `Forecast at ${timeLabel} · ${rainProb}% rain`;
+      document.getElementById('sliderHourBadge').textContent = timeLabel;
+      document.getElementById('heroIconBox').innerHTML = `<i data-lucide="${meta.icon}" class="w-11 h-11 ${meta.color}"></i>`;
+
+      const baseTemp = Number(cur.temperature_2m || 0);
+      const diff = Number(tVal || 0) - baseTemp;
+      const tipEl = document.getElementById('sliderTip');
+      if (hourOffset === 0) tipEl.textContent = 'Drag to preview temperature & rain shifts';
+      else if (diff <= -5) tipEl.textContent = `Drops ${Math.abs(diff).toFixed(1)}°C — pack a warm layer`;
+      else if (diff >= 5) tipEl.textContent = `Rises +${diff.toFixed(1)}°C — stay hydrated`;
+      else if (rainProb >= 60) tipEl.textContent = `${rainProb}% rain chance — carry an umbrella`;
+      else tipEl.textContent = `Steady (${diff >= 0 ? '+' : ''}${diff.toFixed(1)}°C vs now)`;
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderUI() {
+      if (!appData) return;
+      applySemanticTone(appData);
+
+      document.getElementById('cityName').textContent = appData.city.name;
+      document.getElementById('liveDotText').textContent = appData.simulated_scenario
+        ? `Demo: ${appData.simulated_scenario.replace('_', ' ')}`
+        : appData.is_live ? 'Live weather' : 'Offline preview';
+
+      const cur = appData.weather.current || {};
+      const aqi = appData.aqi || {};
+      const adv = appData.advisory;
+
+      document.getElementById('statHumidity').textContent = `${Math.round(cur.relative_humidity_2m || 0)}%`;
+      document.getElementById('statWind').textContent = `${Math.round(cur.wind_speed_10m || 0)} km/h`;
+      document.getElementById('statAqi').textContent = Math.round(aqi.us_aqi || 0);
+
+      // Comfort badge: Green (Comfort), White (Normal), Red (Warning)
+      const score = adv.guide.comfort_score;
+      const comfortBtn = document.getElementById('comfortBtn');
+      const comfortDot = document.getElementById('comfortDot');
+      document.getElementById('comfortText').textContent = score >= 75 ? `Comfort ${score}/100` : score < 45 ? `Warning ${score}/100` : `Normal ${score}/100`;
+      if (score >= 75) {
+        comfortBtn.className = 'px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 tap-card border bg-emerald-50 border-emerald-300 text-emerald-700';
+        comfortDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      } else if (score < 45) {
+        comfortBtn.className = 'px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 tap-card border bg-red-50 border-red-300 text-red-700';
+        comfortDot.className = 'w-2 h-2 rounded-full bg-red-500 anim-pulse-dot';
+      } else {
+        comfortBtn.className = 'px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 tap-card border bg-white border-slate-300 text-slate-700';
+        comfortDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+      }
+
+      // Red Warning Banner
+      const banner = document.getElementById('alertBanner');
+      if (adv.alerts.length > 0) {
+        const top = adv.alerts[0];
+        banner.classList.remove('hidden');
+        document.getElementById('alertHeadline').textContent = adv.alerts.length > 1 ? `${top.title} (+${adv.alerts.length - 1} more)` : top.title;
+        document.getElementById('alertSub').textContent = `${top.when} · Tap for safety instructions`;
+        adv.alerts.filter(a => a.severity !== 'advisory').forEach(notifyUser);
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // Swipeable Prep Guides Carousel with Green / White / Red status badges
+      const iconMap = { pollution: 'wind', rain: 'cloud-rain', heat: 'sun', cold: 'snowflake' };
+      const carousel = document.getElementById('prepCarousel');
+      carousel.innerHTML = adv.guide.categories.map((cat, i) => {
+        const isWarn = /needed|high|pack|bundle/i.test(cat.status);
+        const isSafe = /safe|low|comfortable|mild/i.test(cat.status);
+        const cardCls = isWarn ? 'card-warning' : isSafe ? 'card-comfort' : 'card';
+        const pillCls = isWarn ? 'bg-red-100 text-red-700' : isSafe ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-700';
+        const iconCls = isWarn ? 'text-red-500' : isSafe ? 'text-emerald-600' : 'text-sky-600';
+        return `
+          <button data-cat-idx="${i}" class="snap-item ${cardCls} rounded-2xl p-4 text-left tap-card">
+            <div class="flex items-center justify-between mb-2">
+              <i data-lucide="${iconMap[cat.key] || 'shield'}" class="w-5 h-5 ${iconCls}"></i>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${pillCls}">${cat.status}</span>
+            </div>
+            <div class="text-sm font-extrabold ink">${cat.title}</div>
+            <p class="text-xs muted mt-1">${cat.tips[0]}</p>
+            <div class="text-[11px] font-bold ${iconCls} mt-2.5">Tap for checklist →</div>
+          </button>
+        `;
+      }).join('');
+
+      carousel.querySelectorAll('[data-cat-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cat = adv.guide.categories[Number(btn.getAttribute('data-cat-idx'))];
+          openDrawer(cat.title, cat.status, `
+            <ul class="space-y-2.5">
+              ${cat.tips.map(t => `<li class="flex items-start gap-2.5 card-soft rounded-xl p-3 text-xs ink"><i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-500 shrink-0 mt-0.5"></i><span>${t}</span></li>`).join('')}
+            </ul>
+          `);
+        });
+      });
+
+      updateHeroForHour(Number(document.getElementById('hourSlider').value));
+    }
+
+    /* ======================================================
+       LEAFLET LIVE SATELLITE, RAIN RADAR & POLLUTION MAP
+       ====================================================== */
+    function initMap() {
+      if (typeof L === 'undefined') return;
+      map = L.map('weatherMap', { zoomControl: true }).setView([currentCity.lat, currentCity.lon], 7);
+
+      // Keyless ArcGIS Esri Satellite & Topo tiles (works cleanly in browsers & mobile WebViews)
+      baseSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri Satellite',
+        maxZoom: 18
+      }).addTo(map);
+
+      baseTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri Topo',
+        maxZoom: 18
+      });
+
+      overlayMarkers = L.layerGroup().addTo(map);
+      fetchRadarFrames();
+      fetchMapPoints();
+    }
+
+    async function fetchRadarFrames() {
+      try {
+        const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        const data = await res.json();
+        radarHost = data.host || 'https://tilecache.rainviewer.com';
+        radarFrames = (data.radar && data.radar.past) ? data.radar.past : [];
+        if (radarFrames.length > 0) radarFrameIdx = radarFrames.length - 1;
+      } catch (e) {
+        radarFrames = [];
+      }
+    }
+
+    function showRadarFrame(idx) {
+      if (!map || radarFrames.length === 0) return;
+      const frame = radarFrames[idx];
+      if (rainOverlay) map.removeLayer(rainOverlay);
+      rainOverlay = L.tileLayer(`${radarHost}${frame.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+        opacity: 0.72,
+        zIndex: 10,
+        attribution: 'RainViewer'
+      }).addTo(map);
+      const t = new Date(frame.time * 1000);
+      document.getElementById('radarTimeTag').textContent = `Radar: ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
+
+    function stopRadarAnim() {
+      if (radarTimer) {
+        clearInterval(radarTimer);
+        radarTimer = null;
+      }
+      const btn = document.getElementById('radarPlayBtn');
+      if (btn) btn.innerHTML = '<i data-lucide="play" class="w-3 h-3"></i> Play Radar';
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function fetchMapPoints() {
+      try {
+        const res = await fetch('/api/map-points');
+        const data = await res.json();
+        mapPointsCache = data.points || [];
+        if (activeMapLayer === 'pollution' || activeMapLayer === 'temp') renderMapMarkers(activeMapLayer);
+      } catch (e) {
+        mapPointsCache = [];
+      }
+    }
+
+    function aqiColor(aqi) {
+      if (aqi <= 50) return '#10b981';   // Green comfort
+      if (aqi <= 100) return '#f59e0b';  // Normal/Moderate
+      if (aqi <= 150) return '#f97316';  // Caution
+      return '#ef4444';                  // Red warning
+    }
+
+    function renderMapMarkers(mode) {
+      if (!overlayMarkers) return;
+      overlayMarkers.clearLayers();
+      mapPointsCache.forEach(pt => {
+        const isPol = mode === 'pollution';
+        const color = isPol ? aqiColor(pt.aqi) : (pt.temp >= 34 ? '#ef4444' : pt.temp <= 14 ? '#0284c7' : '#10b981');
+        const label = isPol ? `AQI ${Math.round(pt.aqi)}` : `${fmtTemp(pt.temp)}`;
+
+        const marker = L.circleMarker([pt.lat, pt.lon], {
+          radius: 13,
+          color: '#ffffff',
+          weight: 2.5,
+          fillColor: color,
+          fillOpacity: 0.9
+        });
+
+        marker.bindPopup(`
+          <div style="font-family:inherit;font-size:12px;line-height:1.45;">
+            <strong>${pt.name}</strong><br/>
+            Temp: <b>${fmtTemp(pt.temp)}</b> · Wind: <b>${Math.round(pt.wind || 0)} km/h</b><br/>
+            US AQI: <b style="color:${aqiColor(pt.aqi)}">${Math.round(pt.aqi)}</b> · PM2.5: <b>${Number(pt.pm25 || 0).toFixed(1)} µg/m³</b><br/>
+            Rain: <b>${Number(pt.precip || 0).toFixed(1)} mm</b>
+          </div>
+        `);
+        marker.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -10] });
+        marker.addTo(overlayMarkers);
+      });
+    }
+
+    function setMapLayer(layer) {
+      if (!map) return;
+      activeMapLayer = layer;
+      document.querySelectorAll('.map-pill').forEach(p => p.classList.toggle('active', p.getAttribute('data-layer') === layer));
+
+      stopRadarAnim();
+      overlayMarkers.clearLayers();
+      if (rainOverlay) { map.removeLayer(rainOverlay); rainOverlay = null; }
+      document.getElementById('radarPlayBtn').classList.add('hidden');
+      document.getElementById('radarTimeTag').textContent = '';
+
+      if (layer === 'satellite') {
+        if (map.hasLayer(baseTopo)) map.removeLayer(baseTopo);
+        if (!map.hasLayer(baseSatellite)) baseSatellite.addTo(map);
+        document.getElementById('mapSubtitle').textContent = 'High-resolution live satellite imagery';
+      } else if (layer === 'topo') {
+        if (map.hasLayer(baseSatellite)) map.removeLayer(baseSatellite);
+        if (!map.hasLayer(baseTopo)) baseTopo.addTo(map);
+        document.getElementById('mapSubtitle').textContent = 'Clean regional map & terrain';
+      } else if (layer === 'rain') {
+        if (map.hasLayer(baseSatellite)) map.removeLayer(baseSatellite);
+        if (!map.hasLayer(baseTopo)) baseTopo.addTo(map);
+        document.getElementById('radarPlayBtn').classList.remove('hidden');
+        document.getElementById('mapSubtitle').textContent = 'Live precipitation & rain radar overlay';
+        if (radarFrames.length > 0) showRadarFrame(radarFrameIdx);
+        else document.getElementById('radarTimeTag').textContent = 'Loading live radar...';
+      } else if (layer === 'pollution') {
+        if (map.hasLayer(baseSatellite)) map.removeLayer(baseSatellite);
+        if (!map.hasLayer(baseTopo)) baseTopo.addTo(map);
+        document.getElementById('mapSubtitle').textContent = 'Live AQI pollution stations (Green = Safe, Red = Warning)';
+        renderMapMarkers('pollution');
+      } else if (layer === 'temp') {
+        if (map.hasLayer(baseTopo)) map.removeLayer(baseTopo);
+        if (!map.hasLayer(baseSatellite)) baseSatellite.addTo(map);
+        document.getElementById('mapSubtitle').textContent = 'Live temperature & wind stations over satellite';
+        renderMapMarkers('temp');
+      }
+    }
+
+    // Events
+    document.querySelectorAll('.map-pill').forEach(btn => {
+      btn.addEventListener('click', () => setMapLayer(btn.getAttribute('data-layer')));
+    });
+
+    document.getElementById('radarPlayBtn').addEventListener('click', () => {
+      if (radarFrames.length === 0) return;
+      if (radarTimer) {
+        stopRadarAnim();
+        return;
+      }
+      document.getElementById('radarPlayBtn').innerHTML = '<i data-lucide="pause" class="w-3 h-3"></i> Pause';
+      if (window.lucide) lucide.createIcons();
+      radarTimer = setInterval(() => {
+        radarFrameIdx = (radarFrameIdx + 1) % radarFrames.length;
+        showRadarFrame(radarFrameIdx);
+      }, 650);
+    });
+
+    document.getElementById('hourSlider').addEventListener('input', e => updateHeroForHour(Number(e.target.value)));
+    document.getElementById('prevSlide').addEventListener('click', () => document.getElementById('prepCarousel').scrollBy({ left: -260, behavior: 'smooth' }));
+    document.getElementById('nextSlide').addEventListener('click', () => document.getElementById('prepCarousel').scrollBy({ left: 260, behavior: 'smooth' }));
+
+    document.getElementById('unitBtn').addEventListener('click', () => {
+      unit = unit === 'C' ? 'F' : 'C';
+      document.getElementById('unitBtn').textContent = `°${unit}`;
+      updateHeroForHour(Number(document.getElementById('hourSlider').value));
+      if (activeMapLayer === 'temp') renderMapMarkers('temp');
+    });
+
+    document.getElementById('notifyBtn').addEventListener('click', async () => {
+      if (!('Notification' in window)) {
+        openDrawer('Notifications', 'Not supported', '<p class="text-xs">Your browser does not support desktop notifications. Warnings still appear in the pulsing red banner.</p>');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      const icon = document.getElementById('bellIcon');
+      if (perm === 'granted') {
+        icon.classList.add('text-red-500');
+        openDrawer('Alerts Enabled', 'Live warnings active', '<p class="text-xs">You will receive popup warnings for drastic temperature drops, storms, heatwaves, and severe pollution.</p>');
+        if (appData && appData.advisory.alerts[0]) notifyUser(appData.advisory.alerts[0]);
+      } else {
+        openDrawer('Permission Needed', 'Notifications blocked', '<p class="text-xs">Enable notifications in your browser settings to receive proactive warnings.</p>');
+      }
+    });
+
+    document.getElementById('alertBanner').addEventListener('click', () => {
+      if (!appData) return;
+      const html = appData.advisory.alerts.map(a => `
+        <div class="card-warning rounded-2xl p-3.5 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-red-700">${a.title}</span>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-red-100 text-red-700">${a.severity}</span>
+          </div>
+          <div class="text-[11px] text-red-600">${a.when} — ${a.message}</div>
+          <div class="text-xs font-semibold ink pt-1">Action: ${a.action}</div>
+        </div>
+      `).join('');
+      openDrawer('Active Weather Warnings', `${appData.advisory.alert_count} alert(s) for ${appData.city.name}`, html);
+    });
+
+    document.getElementById('comfortBtn').addEventListener('click', () => {
+      if (!appData) return;
+      const g = appData.advisory.guide;
+      openDrawer(`Comfort Score: ${g.comfort_score}/100`, appData.city.name, `
+        <p class="text-sm ink font-semibold">${g.summary}</p>
+        <p class="text-xs subtle">Green = Comfort (75+) · White = Normal (45–74) · Red = Warning (&lt;45 or active hazard alert).</p>
+      `);
+    });
+
+    document.querySelectorAll('.guide-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!appData) return;
+        const item = appData.advisory.guide.quick_guide[Number(btn.getAttribute('data-guide'))];
+        openDrawer(item.label, `Tailored for ${appData.city.name}`, `<div class="card-soft rounded-2xl p-4 text-sm ink leading-relaxed">${item.text}</div>`);
+      });
+    });
+
+    document.querySelectorAll('.stat-tap').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!appData) return;
+        const cur = appData.weather.current || {};
+        const aqi = appData.aqi || {};
+        const kind = btn.getAttribute('data-stat');
+        if (kind === 'humidity') {
+          openDrawer('Humidity', `${Math.round(cur.relative_humidity_2m || 0)}% relative humidity`, '<p class="text-xs">Above 70% feels muggy; below 30% feels dry—stay hydrated.</p>');
+        } else if (kind === 'wind') {
+          openDrawer('Wind Speed', `${Math.round(cur.wind_speed_10m || 0)} km/h`, '<p class="text-xs">Above 30 km/h creates dust and crosswinds; above 45 km/h warrants securing loose outdoor items.</p>');
+        } else {
+          openDrawer('Air Quality (US AQI)', `Score: ${Math.round(aqi.us_aqi || 0)}`, `
+            <div class="grid grid-cols-2 gap-2.5 text-xs">
+              <div class="card-soft rounded-xl p-3"><div class="subtle">PM2.5</div><div class="text-base font-extrabold ink mt-0.5">${Number(aqi.pm2_5 || 0).toFixed(1)} µg/m³</div></div>
+              <div class="card-soft rounded-xl p-3"><div class="subtle">PM10</div><div class="text-base font-extrabold ink mt-0.5">${Number(aqi.pm10 || 0).toFixed(1)} µg/m³</div></div>
+            </div>
+            <p class="text-xs subtle mt-2">0–50 Comfort (Green) · 51–100 Normal · 101+ Warning (Wear N95 mask).</p>
+          `);
+        }
+      });
+    });
+
+    document.getElementById('openSearchBtn').addEventListener('click', () => {
+      openDrawer('Switch City', 'Search any place worldwide', `
+        <div class="flex gap-2">
+          <input id="drawerCityInput" type="text" placeholder="Type city name (e.g. Agra, Delhi, Mumbai)" class="flex-1 card-soft rounded-xl px-3.5 py-2.5 text-sm ink focus:outline-none focus:ring-2 focus:ring-sky-500/50" />
+          <button id="drawerSearchGo" class="bg-sky-600 text-white text-xs font-bold px-4 rounded-xl">Go</button>
+        </div>
+        <div id="drawerSearchResults" class="space-y-1.5 mt-2"></div>
+      `);
+      const inp = document.getElementById('drawerCityInput');
+      inp.focus();
+      const go = async () => {
+        const q = inp.value.trim();
+        if (q.length < 2) return;
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const d = await r.json();
+        const box = document.getElementById('drawerSearchResults');
+        box.innerHTML = (d.results || []).map((c, i) => `
+          <button data-sr="${i}" class="w-full text-left card-soft rounded-xl px-3.5 py-2.5 text-xs hover:bg-sky-50 flex justify-between">
+            <span class="font-bold ink">${c.name}</span>
+            <span class="subtle">${[c.admin1, c.country].filter(Boolean).join(', ')}</span>
+          </button>
+        `).join('') || '<p class="text-xs subtle">No matching city found.</p>';
+        box.querySelectorAll('[data-sr]').forEach(b => {
+          b.addEventListener('click', () => {
+            const c = d.results[Number(b.getAttribute('data-sr'))];
+            currentCity = { name: c.name, region: c.admin1 || '', country: c.country || '', lat: c.latitude, lon: c.longitude, timezone: c.timezone || 'auto' };
+            closeDrawer();
+            loadWeather('');
+          });
+        });
+      };
+      document.getElementById('drawerSearchGo').addEventListener('click', go);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    });
+
+    document.getElementById('openSimBtn').addEventListener('click', () => {
+      openDrawer('Demo Weather Animations & Alerts', 'Test every animation & warning color for your viva', `
+        <div class="grid grid-cols-1 gap-2">
+          <button data-sim="" class="sim-choice card-comfort rounded-xl p-3 text-left text-xs font-bold text-emerald-700">Live Normal Weather (Green / White)</button>
+          <button data-sim="rain" class="sim-choice card-soft rounded-xl p-3 text-left text-xs font-bold text-blue-700">Live Rain Animation</button>
+          <button data-sim="snowfall" class="sim-choice card-soft rounded-xl p-3 text-left text-xs font-bold text-sky-700">Snowfall Animation</button>
+          <button data-sim="heatwave" class="sim-choice card-warning rounded-xl p-3 text-left text-xs font-bold text-red-700">Heatwave (43°C · Red Warning + Heat FX)</button>
+          <button data-sim="storm" class="sim-choice card-warning rounded-xl p-3 text-left text-xs font-bold text-red-700">Thunderstorm (Red Warning + Lightning FX)</button>
+          <button data-sim="pollution" class="sim-choice card-warning rounded-xl p-3 text-left text-xs font-bold text-red-700">Severe Pollution (AQI 235 · Red Warning)</button>
+          <button data-sim="cold_drop" class="sim-choice card-warning rounded-xl p-3 text-left text-xs font-bold text-red-700">Sudden Cold Drop (Red Warning + Mist FX)</button>
+        </div>
+      `);
+      document.querySelectorAll('.sim-choice').forEach(b => {
+        b.addEventListener('click', () => {
+          notifiedKeys.clear();
+          closeDrawer();
+          loadWeather(b.getAttribute('data-sim'));
+        });
+      });
+    });
+
+    document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+    document.getElementById('drawerBackdrop').addEventListener('click', closeDrawer);
+
+    // PWA Service Worker & Install Prompt
+    let deferredInstallPrompt = null;
+    const installBtn = document.getElementById('installPwaBtn');
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (installBtn) installBtn.classList.remove('hidden');
+    });
+    if (installBtn) {
+      installBtn.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice.outcome === 'accepted') installBtn.classList.add('hidden');
+        deferredInstallPrompt = null;
+      });
+    }
+    window.addEventListener('appinstalled', () => {
+      if (installBtn) installBtn.classList.add('hidden');
+    });
+
+    initMap();
+    loadWeather('');
+  </script>
+</body>
+</html>
